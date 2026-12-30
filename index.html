@@ -1226,19 +1226,41 @@
       }
     }
 
-    function printLabels(previewAreaId) {
+    async function printLabels(previewAreaId) {
       const previewArea = document.getElementById(previewAreaId);
       if (previewArea.children.length === 0) return showMessageBox('No labels to print.');
+
+      // Open the window first (during the click), so it is not blocked as a pop-up
       const printWindow = window.open('', '_blank', 'width=500,height=500');
       if (!printWindow) return showMessageBox('Pop-up blocker might be preventing printing.');
-      const styles = document.getElementById('pure-label-styles').outerHTML;
-      printWindow.document.write(`<html><head><title>Print Labels</title>${styles}</head><body>${previewArea.innerHTML}</body></html>`);
-      printWindow.document.close();
-      printWindow.onload = () => {
+
+      showLoading();
+      try {
+        // Same image capture as Export to PDF
+        const canvases = await Promise.all(Array.from(previewArea.children).map(labelEl =>
+          html2canvas(labelEl, { scale: 8, useCORS: true })
+        ));
+        const images = canvases.map(c => `<img src="${c.toDataURL('image/png', 1.0)}">`).join('');
+
+        printWindow.document.write(`<html><head><title>Print Labels</title><style>
+          @page { size: 5cm 2.5cm; margin: 0; }
+          html, body { margin: 0; padding: 0; }
+          img { display: block; width: 5cm; height: 2.5cm; break-after: page; }
+          img:last-child { break-after: auto; }
+        </style></head><body>${images}</body></html>`);
+        printWindow.document.close();
+
+        // Wait until every label image is ready before printing
+        await Promise.all(Array.from(printWindow.document.images).map(img => img.decode()));
+        printWindow.onafterprint = () => printWindow.close();
         printWindow.focus();
         printWindow.print();
+      } catch (err) {
         printWindow.close();
-      };
+        showMessageBox('Error printing: ' + err.message);
+      } finally {
+        hideLoading();
+      }
     }
 
     function exportToCsv(data, fileName) {
